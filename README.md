@@ -42,16 +42,20 @@ per row for both lab and field data.
 
 ## Results
 
-Use a fresh results directory for each run. Files with matching names
-are replaced. Files without new rows from this run may remain from older runs.
+Before reading the input, both scripts move previous reports and raw responses
+into a private `results/previous-*` directory. Other files stay in place.
+On POSIX systems the results directory uses mode 0700 and new files use 0600.
+Keep separate working directories for concurrent runs. Review and remove
+old archives when you no longer need them.
 
 - `results/results-test.csv` contains lab measurements for successful tests.
   Times are in milliseconds, CLS is unitless and page size is in decimal MB.
   Missing metrics are blank.
 - `results/results-median.csv` contains medians of available numeric values
-  per input row when running multiple rounds.
+  per input row and final URL when running multiple rounds.
 - `results/results-field.csv` and `results/results-origin-field.csv` contain
-  available page and origin data, respectively.
+  available page and origin data, respectively. Each input row uses the first
+  round with nonempty CrUX metrics, even if an earlier request failed.
 - `results/errors.csv` lists the input record number (first data row is 1),
   round and failure reason instead of logging private URLs. Failed requests
   set exit code 1. Successful rows are still exported.

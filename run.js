@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { apiRequest } from './api-request.js';
-import { getUrls, safeCsv, save, today } from './files.js';
+import { getUrls, prepareResults, safeCsv, save, today } from './files.js';
 import { chunkArray } from './chunks.js';
 import { median } from './median-math.js';
 
@@ -45,6 +45,7 @@ function summarize(rows) {
 }
 
 async function extract({ chunkNum, numTest = 1, device = 'mobile', basic = false }) {
+  await prepareResults();
   if (![chunkNum, numTest].every(n => Number.isSafeInteger(n) && n > 0) ||
       !['mobile', 'desktop'].includes(device)) {
     console.error('Check chunkNum, numTest and device in index.js.');
@@ -54,6 +55,7 @@ async function extract({ chunkNum, numTest = 1, device = 'mobile', basic = false
   const urls = await getUrls();
   const runId = randomUUID();
   const lab = [], field = [], origins = [], errors = [];
+  const seenFieldRows = new Set();
   const seenOrigins = new Set();
   const groups = new Map();
   for (const [batch, chunk] of chunkArray(urls, chunkNum).entries()) {
@@ -70,7 +72,9 @@ async function extract({ chunkNum, numTest = 1, device = 'mobile', basic = false
         if (process.env.PSI_FULL_JSON === '1') {
           await save('resp-' + runId + '-' + row + '-' + round + '.json', JSON.stringify(result.value));
         }
-        if (round === 1 && experience?.metrics) {
+        if (!seenFieldRows.has(row) && experience?.metrics &&
+            Object.keys(experience.metrics).length > 0) {
+          seenFieldRows.add(row);
           if (!experience.origin_fallback) field.push(fieldRow(experience));
           else if (basic || !seenOrigins.has(experience.id)) {
             seenOrigins.add(experience.id);
@@ -83,8 +87,9 @@ async function extract({ chunkNum, numTest = 1, device = 'mobile', basic = false
         }
         const entry = labRow(report);
         lab.push(entry);
-        if (!groups.has(row)) groups.set(row, []);
-        groups.get(row).push(entry);
+        const group = JSON.stringify([row, entry.testUrl]);
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(entry);
       }
     }
   }

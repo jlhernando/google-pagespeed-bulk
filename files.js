@@ -1,4 +1,4 @@
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 
@@ -24,7 +24,23 @@ export function safeCsv(rows) {
   });
 }
 
-export async function save(name, contents) {
+const reports = /^(?:results-(?:test|field|origin-field|median)\.csv|errors\.csv|client-(?:lab|field|origin-field)\.(?:csv|json)|resp-(?:[0-9a-f-]{36}-\d+-)?\d+\.json)$/;
+
+export async function prepareResults() {
   await mkdir('results', { recursive: true, mode: 0o700 });
-  await writeFile('results/' + name, contents, { mode: 0o600 });
+  if (!(await lstat('results')).isDirectory()) throw new Error('Invalid output directory');
+  await chmod('results', 0o700);
+
+  // Archive only generated files, including raw responses from older versions.
+  const entries = await readdir('results', { withFileTypes: true });
+  const previous = entries.filter(entry => entry.isFile() && reports.test(entry.name));
+  if (!previous.length) return;
+  const archive = await mkdtemp('results/previous-');
+  for (const { name } of previous) {
+    await rename('results/' + name, archive + '/' + name);
+  }
+}
+
+export async function save(name, contents) {
+  await writeFile('results/' + name, contents, { flag: 'wx', mode: 0o600 });
 }

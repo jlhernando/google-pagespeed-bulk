@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, stat, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'csv-parse/sync';
@@ -97,4 +97,65 @@ test('multiple batches and rounds preserve separate files and medians', async t 
   assert.equal(rows.length, 2);
   assert.equal(rows[0].labCLS, '0');
   assert.equal(rows[0].labFCP, '123');
+});
+
+function sample(finalUrl, fcp) {
+  return Response.json({
+    loadingExperience: { id: finalUrl, metrics: { FIRST_CONTENTFUL_PAINT_MS: { percentile: fcp } } },
+    lighthouseResult: { finalUrl, audits: {
+      metrics: { details: { items: [{ firstContentfulPaint: fcp }] } },
+    } },
+  });
+}
+
+test('existing public directory and report are replaced with private output', async t => {
+  await setup(t, ['https://example.org']);
+  await mkdir('results');
+  await chmod('results', 0o755);
+  await writeFile('results/results-test.csv', 'old');
+  await chmod('results/results-test.csv', 0o644);
+  await run({ chunkNum: 1 });
+  assert.equal((await stat('results/results-test.csv')).mode & 0o777, 0o600);
+  assert.equal((await stat('results')).mode & 0o777, 0o700);
+});
+
+test('failed and successful runs isolate previous output and keep unrelated files', async t => {
+  await setup(t, ['https://example.org']);
+  process.env.PSI_FULL_JSON = '1';
+  await run({ chunkNum: 1, numTest: 2 });
+  await writeFile('results/notes.txt', 'keep');
+  fetch.mock.mockImplementation(async () => new Response('', { status: 429 }));
+  await run({ chunkNum: 1 });
+  const files = await readdir('results');
+  assert.deepEqual(files.filter(name => /\.(csv|json)$/.test(name)), ['errors.csv']);
+  const archive = files.find(name => name.startsWith('previous-'));
+  assert.match(await readFile('results/' + archive + '/results-test.csv', 'utf8'), /example.org/);
+  assert.equal(await readFile('results/notes.txt', 'utf8'), 'keep');
+  fetch.mock.mockImplementation(async () => sample('https://new.example', 42));
+  await run({ chunkNum: 1 });
+  assert.ok(!(await readdir('results')).includes('errors.csv'));
+  await writeFile('urls.csv', 'bad header');
+  await run({ chunkNum: 1 });
+  assert.ok(!(await readdir('results')).includes('results-test.csv'));
+});
+
+test('different final destinations have independent medians within one input row', async t => {
+  await setup(t, ['https://example.org']);
+  const responses = [sample('https://a.org', 100), sample('https://b.org', 900), sample('https://a.org', 300)];
+  fetch.mock.mockImplementation(async () => responses.shift());
+  await run({ chunkNum: 1, numTest: 3 });
+  const rows = parse(await readFile('results/results-median.csv'), { columns: true });
+  assert.deepEqual(rows.map(r => [r.testUrl, r.labFCP]), [['https://a.org', '200'], ['https://b.org', '900']]);
+});
+
+test('first available CrUX sample survives an initial failure without duplicates', async t => {
+  await setup(t, ['https://example.org']);
+  const responses = [new Response('', { status: 429 }), Response.json({
+    loadingExperience: { metrics: {} }, lighthouseResult: { audits: {} },
+  }), sample('https://a.org', 200), sample('https://a.org', 300)];
+  fetch.mock.mockImplementation(async () => responses.shift());
+  await run({ chunkNum: 1, numTest: 4 });
+  const rows = parse(await readFile('results/results-field.csv'), { columns: true });
+  assert.deepEqual(rows.map(row => row.fcp), ['200']);
+  assert.match(await readFile('results/errors.csv', 'utf8'), /1,1,PageSpeed HTTP 429/);
 });
