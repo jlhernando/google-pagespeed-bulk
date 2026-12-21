@@ -3,3 +3,7 @@ node_modules*
 .prettierrc
 archive
 .eslint*
+.env.*
+results/
+res.json
+urls.private.csv
