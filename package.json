@@ -5,7 +5,9 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test",
+    "lint": "eslint ."
   },
   "keywords": [
     "pagespeed insights api",
@@ -19,14 +21,14 @@
   ],
   "author": "Jose Luis Hernando",
   "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
-    "axios": "^0.21.1",
-    "csvtojson": "^2.0.10",
-    "fs": "0.0.1-security",
-    "json2csv": "^5.0.6",
-    "moment": "^2.29.1"
+    "csv-parse": "^7.0.3",
+    "csv-stringify": "^6.9.0"
   },
   "devDependencies": {
-    "eslint": "^7.26.0"
+    "eslint": "^10.17.0"
   }
 }
